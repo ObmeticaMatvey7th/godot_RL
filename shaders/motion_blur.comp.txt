@@ -1,0 +1,18 @@
+#[compute]
+#version 450
+layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
+layout(set=0,binding=0) uniform sampler2D src;
+layout(set=0,binding=1) uniform sampler2D vel;
+layout(rgba16f,set=0,binding=2) uniform restrict writeonly image2D dst;
+layout(push_constant,std430) uniform P { vec2 size; float strength; float copy; } p;
+vec2 gv(vec2 uv){ vec2 v=textureLod(vel,uv,0.0).xy; if(abs(v.x)>0.9||abs(v.y)>0.9) return vec2(0.0); return v; }
+void main(){
+	ivec2 q=ivec2(gl_GlobalInvocationID.xy); if(q.x>=int(p.size.x)||q.y>=int(p.size.y)) return; vec2 uv=(vec2(q)+0.5)/p.size; vec4 c=textureLod(src,uv,0.0);
+	if(p.copy>0.5){ imageStore(dst,q,c); return; }
+	// максимум скорости в окрестности, чтобы смаз выходил за силуэт
+	vec2 v=gv(uv); float m=dot(v,v); for(int i=0;i<8;i++){ float a=float(i)*0.7854; vec2 w=gv(uv+vec2(cos(a),sin(a))*vec2(0.008,0.014)); if(dot(w,w)>m){ m=dot(w,w); v=w; } }
+	v*=p.strength; float l=length(v); if(l>0.045) v*=0.045/l; if(length(v*p.size)<0.8){ imageStore(dst,q,c); return; }
+	float j=fract(52.9829189*fract(dot(vec2(q),vec2(0.06711056,0.00583715))))-0.5; vec4 s=c; float n=1.0; const int N=12;
+	for(int i=0;i<N;i++){ float t=(float(i)+0.5+j)/float(N)-0.5; vec2 u=uv+v*t; float w=mix(0.25,1.0,clamp(length(gv(u))/max(length(v),1e-6),0.0,1.0)); s+=textureLod(src,clamp(u,vec2(0.001),vec2(0.999)),0.0)*w; n+=w; }
+	imageStore(dst,q,s/n);
+}
